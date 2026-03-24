@@ -1,8 +1,6 @@
-// Gradle 6.4.1
-
 plugins {
   id 'java'
-  id 'com.github.johnrengelman.shadow' version '5.2.0'
+  id 'com.github.johnrengelman.shadow' version '8.1.1'
 }
 
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
@@ -70,9 +68,13 @@ repositories {
 }
 
 dependencies {
-  implementation      group: 'org.projectlombok', name: 'lombok', version: '1.18.20'
-  annotationProcessor group: 'org.projectlombok', name: 'lombok', version: '1.18.20'
-  sources             group: 'org.projectlombok', name: 'lombok', version: '1.18.20', classifier: 'sources'
+  implementation      group: 'org.projectlombok', name: 'lombok', version: '1.18.30'
+  annotationProcessor group: 'org.projectlombok', name: 'lombok', version: '1.18.30'
+  sources             group: 'org.projectlombok', name: 'lombok', version: '1.18.30', classifier: 'sources'
+
+  labsAnnotationProcessor      group: 'org.projectlombok', name: 'lombok', version: '1.18.30'
+  labsTestsAnnotationProcessor group: 'org.projectlombok', name: 'lombok', version: '1.18.30'
+  graderAnnotationProcessor    group: 'org.projectlombok', name: 'lombok', version: '1.18.30'
 
   implementation group: 'com.google.guava', name: 'guava', version: '31.1-jre'
   sources        group: 'com.google.guava', name: 'guava', version: '31.1-jre', classifier: 'sources'
@@ -128,31 +130,31 @@ task graderJar(type: ShadowJar) {
 
 task scaffoldingSourcesJar(type: ShadowJar) {
   archiveBaseName = 'framework'
-  classifier = 'sources'
+  archiveClassifier = 'sources'
   from sourceSets.main.java
 }
 
 task graderSourcesJar(type: ShadowJar) {
   archiveBaseName = 'grader'
-  classifier = 'sources'
+  archiveClassifier = 'sources'
   from sourceSets.grader.java
 }
 
 task scaffoldingDependenciesJar(type: ShadowJar) {
   archiveBaseName = 'framework'
-  classifier = 'deps'
+  archiveClassifier = 'deps'
   configurations = [ project.configurations.runtimeClasspath ]
 }
 
 task graderDependenciesJar(type: ShadowJar) {
   archiveBaseName = 'grader'
-  classifier = 'deps'
+  archiveClassifier = 'deps'
   configurations = [ project.configurations.graderRuntimeClasspath ]
 }
 
 task scaffoldingDependenciesSourcesJar(type: ShadowJar) {
   archiveBaseName = 'framework'
-  classifier = 'deps-sources'
+  archiveClassifier = 'deps-sources'
   configurations = [ project.configurations.sources ]
 }
 
@@ -198,9 +200,17 @@ wrapper {
   jarFile = file('.gradle-wrapper/gradle-wrapper.jar')
 }
 
-// Run tests with illegal-access=deny to ensure that these warnings are caught
+task labTest(type: Test) {
+  testClassesDirs = sourceSets.labsTests.output.classesDirs
+  classpath = sourceSets.labsTests.output + sourceSets.labs.output + sourceSets.grader.output + sourceSets.main.output + sourceSets.main.runtimeClasspath + sourceSets.grader.runtimeClasspath
+  jvmArgs(['-ea',
+           '--add-opens', 'java.base/jdk.internal.reflect=ALL-UNNAMED',
+           '--add-opens', 'java.base/java.lang=ALL-UNNAMED',
+           '--add-opens', 'java.base/java.util=ALL-UNNAMED',
+           '--add-opens', 'java.base/java.util.concurrent.atomic=ALL-UNNAMED'])
+}
+
 test.jvmArgs(['-ea',
-              '--illegal-access=deny',
               '--add-opens', 'java.base/jdk.internal.reflect=ALL-UNNAMED',
               '--add-opens', 'java.base/java.lang=ALL-UNNAMED',
               '--add-opens', 'java.base/java.util=ALL-UNNAMED',

@@ -37,7 +37,7 @@ sourceSets {
 
   labsTests {
     java {
-      srcDirs = [ 'lab/tst']
+      srcDirs = [ 'lab/tst/dslabs.securemessaging']
     }
     compileClasspath += grader.compileClasspath + grader.output + labs.output
     annotationProcessorPath += grader.annotationProcessorPath

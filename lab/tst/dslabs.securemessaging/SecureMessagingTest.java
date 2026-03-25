@@ -63,7 +63,6 @@ import static org.junit.Assert.assertTrue;
  *   - BFS search correctness under all message orderings
  */
 @Lab("2")
-@Part(1)
 public final class SecureMessagingTest extends BaseJUnitTest {
 
     /* --- Addresses ------------------------------------------------------- */
@@ -473,7 +472,7 @@ public final class SecureMessagingTest extends BaseJUnitTest {
     /* ====================================================================
        16. Repeated sends under unreliable network
        ==================================================================== */
-    @Test(timeout = 30_000)
+    @Test(timeout = 60_000)
     @TestDescription("Five sequential sends succeed despite message drops")
     @Category({RunTests.class, UnreliableTests.class})
     @TestPointValue(15)

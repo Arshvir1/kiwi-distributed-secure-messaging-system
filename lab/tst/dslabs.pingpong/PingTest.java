@@ -34,7 +34,6 @@ import static dslabs.framework.testing.StatePredicate.CLIENTS_DONE;
 import static dslabs.framework.testing.StatePredicate.RESULTS_OK;
 
 @Lab("1")
-@Part(1)
 public final class PingTest extends BaseJUnitTest {
     static final Address sa = new LocalAddress("pingserver");
 

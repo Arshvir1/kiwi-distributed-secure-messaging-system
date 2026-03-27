@@ -239,9 +239,15 @@ public class RelayNode extends Node {
 
     /** SpoolDrainTimer — retry forwarding spooled envelopes. */
     private void onSpoolDrainTimer(SpoolDrainTimer t) {
+        // Minimal fix for Issue #3:
+        // remove expired spool entries, but otherwise preserve the original
+        // eager-retry behavior exactly.
+
+        outboundSpool.removeIf(
+                entry -> (tsCounter - entry.createdAt()) > entry.envelope().ttl());
+
         for (SpoolEntry entry : new ArrayList<>(outboundSpool)) {
-            Address dest = directoryCache.get(
-                    entry.envelope().recipientId());
+            Address dest = directoryCache.get(entry.envelope().recipientId());
             if (dest != null) {
                 int epoch = directoryCacheEpoch.getOrDefault(
                         entry.envelope().recipientId(), 0);
@@ -255,6 +261,7 @@ public class RelayNode extends Node {
                         directoryAddress);
             }
         }
+
         set(new SpoolDrainTimer(), SpoolDrainTimer.DRAIN_INTERVAL_MILLIS);
     }
 

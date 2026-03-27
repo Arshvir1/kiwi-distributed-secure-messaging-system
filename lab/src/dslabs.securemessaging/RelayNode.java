@@ -74,6 +74,10 @@ public class RelayNode extends Node {
         set(new SpoolDrainTimer(), SpoolDrainTimer.DRAIN_INTERVAL_MILLIS);
         set(new MailboxTTLReaperTimer(),
                 MailboxTTLReaperTimer.REAP_INTERVAL_MILLIS);
+        set(new DirectoryRefreshTimer(),
+                DirectoryRefreshTimer.REFRESH_INTERVAL_MILLIS);
+        set(new BloomRotationTimer(),
+                BloomRotationTimer.ROTATION_INTERVAL_MILLIS);
     }
 
     /* ====================================================================
@@ -261,6 +265,25 @@ public class RelayNode extends Node {
         }
         set(new MailboxTTLReaperTimer(),
                 MailboxTTLReaperTimer.REAP_INTERVAL_MILLIS);
+    }
+
+    /** DirectoryRefreshTimer — refresh cached user -> home-relay mappings. */
+    private void onDirectoryRefreshTimer(DirectoryRefreshTimer t) {
+        for (Address recipientId : new ArrayList<>(directoryCache.keySet())) {
+            send(new DirLookupRequest(recipientId, "refresh:" + recipientId),
+                    directoryAddress);
+        }
+        set(new DirectoryRefreshTimer(),
+                DirectoryRefreshTimer.REFRESH_INTERVAL_MILLIS);
+    }
+
+    /** BloomRotationTimer — rotate Bloom filter generations. */
+    private void onBloomRotationTimer(BloomRotationTimer t) {
+        dedupBloomPrevious = dedupBloomCurrent;
+        dedupBloomCurrent = new BloomFilter(10_000, 7);
+
+        set(new BloomRotationTimer(),
+                BloomRotationTimer.ROTATION_INTERVAL_MILLIS);
     }
 
     /* ====================================================================

@@ -34,21 +34,36 @@ are needed for conversation integrity.
 
 ### Encryption is Simulated
 
-The design doc specifies XChaCha20-Poly1305 authenticated encryption.
-`CryptoUtils.seal()` stores plaintext in the clear and computes an
-HMAC-SHA256 MAC instead.
+### Encryption Implementation
 
-**Why:** DSLabs runs all nodes in the same JVM process. Real encryption
-would provide no security boundary since all nodes share the same heap —
-any node could read any other node's memory directly. The MAC still provides
-real integrity verification: `unseal()` returns null on MAC failure, and the
-client discards tampered envelopes. The cryptographic primitives (SHA-256,
-HMAC-SHA256, shared secret derivation, chain hashing) are all real JDK
-implementations.
+The system implements **ChaCha20-Poly1305** authenticated encryption (AEAD) to ensure both confidentiality and integrity of message payloads.
 
-**What this means for the security claims:** Invariant 1 (no plaintext
-exposure) and Invariant 3 (no message forgery) hold at the protocol level
-but are not enforced at the JVM level in the test harness.
+**Implementation Details:**
+- **Primitive:** We use the standard RFC 7539 implementation of ChaCha20-Poly1305 provided by the Bouncy Castle library.
+- **Authenticated Data (AAD):** To prevent metadata tampering or "envelope swapping," we bind the envelope headers (Version, EnvelopeID, Sender, Recipient, Timestamp, and TTL) to the ciphertext. Any modification to these fields by a relay or malicious actor will cause `unseal()` to fail during MAC verification.
+- **Nonce Selection:** We currently utilize a **12-byte (96-bit) random nonce** for each encryption operation.
+
+**Why the 12-byte random nonce is sufficient for now:**
+While the design doc initially suggested XChaCha20 (24-byte nonces) for stateless random generation, the 12-byte implementation is robust for our current requirements:
+1. **Collision Probability:** In the DSLabs testing environment, we send fewer than $10^6$ messages. With a 96-bit space, the mathematical probability of a random nonce collision (the "Birthday Paradox" risk) is effectively zero within the scope of our test suite.
+2. **Library Compatibility:** The standard 12-byte nonce is the most widely supported "out-of-the-box" AEAD primitive in Java security providers, ensuring better compatibility with standard framework tools.
+3. **Transition Path:** The system architecture is designed such that switching to a 24-byte nonce (XChaCha20) or a deterministic counter-based nonce would only require a localized change in `CryptoUtils`, without altering the `MessagingClient` logic.
+
+### Implementation Simplifications
+
+#### Encryption is Functional but "In-Process"
+The encryption primitives (ChaCha20, Poly1305, SHA-256) are real, functional implementations. However, because DSLabs runs all nodes in the same JVM process, this provides a **logical** security boundary rather than a **physical** one.
+- **Logical Enforcement:** Invariants regarding message privacy (no plaintext exposure) and integrity (no forgery) are verified by the fact that `RelayNodes` cannot "peek" into the `SealedData` without the shared secret, and clients will drop any envelope that fails the MAC check.
+- Since all nodes share the same heap, a compromised node could technically read any other node's memory.
+
+### What this means for the security claims:
+
+With the transition to **ChaCha20-Poly1305**, the security invariants move from "simulated" to "functional":
+
+* **Invariant 1 (Confidentiality):** Relay nodes and the Directory service have no access to message plaintext. Because we use a real AEAD cipher, even if a relay captures an envelope, the payload is cryptographically indistinguishable from random noise without the 256-bit shared secret derived from the user's private keys.
+* **Invariant 2 (Metadata Integrity):** The use of **Authenticated Data (AAD)** binds the envelope headers (Sender, Recipient, Timestamp) to the ciphertext. This prevents "Enveloping Attacks" where a malicious relay might attempt to swap a legitimate ciphertext into an envelope with a different Recipient ID or a future Timestamp.
+* **Invariant 3 (No Message Forgery):** Because the Poly1305 MAC is calculated using the shared secret, no third party (including the relay) can forge a message that a client will accept. `unseal()` will return `null` and the client will silently drop the forged message.
+* **Residual Risk (Nonce Reuse):** The security of the 12-byte random nonce relies on the statistical rarity of collisions. While sufficient for the testing volume, a production-scale implementation would move to a 24-byte XChaCha20 nonce or a stateful counter to eliminate the theoretical "Birthday Paradox" risk of (Key, Nonce) reuse.
 
 ### DirectoryNode is a Single Node
 

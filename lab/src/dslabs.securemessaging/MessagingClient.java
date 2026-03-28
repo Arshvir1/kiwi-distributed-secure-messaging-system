@@ -10,6 +10,7 @@ import dslabs.securemessaging.MessagingApplication.FetchOk;
 import dslabs.securemessaging.MessagingApplication.ReceivedMessage;
 import dslabs.securemessaging.MessagingApplication.Send;
 import dslabs.securemessaging.MessagingApplication.SendOk;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -210,33 +211,44 @@ public class MessagingClient extends Node implements Client {
         String sharedSecret =
                 CryptoUtils.deriveSharedSecret(myId, peerId);
 
-        // Compute chain hash (Section 4.2)
-        String prevHash = chainHashes.getOrDefault(recipientAddr,
+        // 1. Generate unique IDs and Counters
+        String envelopeId = java.util.UUID.randomUUID().toString();
+        long timestamp = tsCounter++;
+        int ttl = Envelope.DEFAULT_TTL;
+
+        // 2. Compute chain hash
+        String prevHash = chainHashes.getOrDefault(recipientAddr, 
                 CryptoUtils.initChainHash(sharedSecret));
-        String chainHash =
-                CryptoUtils.nextChainHash(prevHash, send.body());
+        String chainHash = CryptoUtils.nextChainHash(prevHash, send.body());
         chainHashes.put(recipientAddr, chainHash);
 
-        // Build plaintext payload (Section 2.2)
+        // 3. Prepare Plaintext
         PlaintextPayload payload = new PlaintextPayload(
                 PlaintextPayload.MSG_TEXT, chainHash, send.body());
+        String serializedPayload = payload.serialize();
 
-        // Seal (authenticated encryption simulation)
-        CryptoUtils.SealedData sealed =
-                CryptoUtils.seal(payload.serialize(), sharedSecret);
+        // 4. Construct AAD (Associated Data) for Poly1305
+        // Format: version | envelopeId | sender | recipient | timestamp | ttl
+        String aadString = String.format("%d|%s|%s|%s|%d|%d", 
+                Envelope.VERSION, envelopeId, myId, peerId, timestamp, ttl);
+        byte[] aad = aadString.getBytes(StandardCharsets.UTF_8);
 
-        // Construct envelope (Section 2.1)
-        String envelopeId = myId + "-" + (nonceCounter++);
+        // 5. Seal with XChaCha20-Poly1305
+        // The MAC now covers both the ciphertext AND the aadString
+        CryptoUtils.SealedData sealed = CryptoUtils.seal(serializedPayload, sharedSecret, aad);
+
+        // 6. Construct Envelope
         Envelope envelope = new Envelope(
-                Envelope.VERSION,
-                envelopeId,
-                address(),
-                recipientAddr,
-                tsCounter++,
-                Envelope.DEFAULT_TTL,
-                "nonce-" + envelopeId,
-                sealed,
-                CryptoUtils.hmacSha256(sharedSecret, envelopeId));
+            Envelope.VERSION,
+            envelopeId,
+            address(),
+            recipientAddr,
+            timestamp,
+            ttl,
+            sealed.nonce(),
+            sealed,
+            CryptoUtils.hmacSha256(sharedSecret, envelopeId)
+        );
 
         pendingEnvelope = envelope;
         pendingEnvelopeId = envelopeId;
@@ -282,78 +294,110 @@ public class MessagingClient extends Node implements Client {
      * send CLIENT_ACK, send E2E ACK (Section 3.3 Phase 4 step 3).
      */
     private void processIncomingEnvelope(Envelope env, int seq) {
-        // Client-side dedup (Section 2.4 — seen_ids)
+        // 1. Client-side dedup (Section 2.4 — seen_ids)
         if (seenIds.contains(env.envelopeId())) {
             send(new ClientAckMessage(env.envelopeId(), seq), homeRelay);
             return;
         }
-        addToSeenIds(env.envelopeId());
+        
+        // 2. Derive shared secret
+        Address senderAddr = env.senderId();
+        String myId = address().toString();
+        String peerId = senderAddr.toString();
+        String sharedSecret = CryptoUtils.deriveSharedSecret(myId, peerId);
 
-        // Derive shared secret
-        Address senderId = env.senderId();
-        String sharedSecret = CryptoUtils.deriveSharedSecret(
-                address().toString(), senderId.toString());
+        // 3. Reconstruct AAD (Associated Data) for Poly1305 verification
+        // CRITICAL: This must match the sender's format exactly.
+        String aadString = String.format("%d|%s|%s|%s|%d|%d", 
+                env.version(), 
+                env.envelopeId(), 
+                peerId,      // The sender of this env is the "sender" in the AAD
+                myId,        // The "recipient" in the AAD
+                env.timestamp(), 
+                env.ttl());
+        byte[] aad = aadString.getBytes(StandardCharsets.UTF_8);
 
-        // Unseal (verify MAC)
-        String plaintext = CryptoUtils.unseal(env.payload(), sharedSecret);
+        // 4. Unseal (XChaCha20 decryption + Poly1305 MAC verification)
+        // This now passes the AAD to ensure integrity of the envelope metadata
+        String plaintext = CryptoUtils.unseal(env.payload(), sharedSecret, aad);
+        
         if (plaintext == null) {
-            // MAC verification failed — discard (Invariant 3)
+            // Authenticated Decryption failed (MAC mismatch or tampered AAD)
+            // Discarding per Invariant 3
             return;
         }
 
+        addToSeenIds(env.envelopeId());
         PlaintextPayload payload = PlaintextPayload.deserialize(plaintext);
 
-        // Handle E2E ACK messages (Phase 5 step 2)
+        // 5. Handle E2E ACK messages (Phase 5 step 2)
         if (payload.msgType() == PlaintextPayload.MSG_E2E_ACK) {
             pendingAcks.remove(payload.body());
             send(new ClientAckMessage(env.envelopeId(), seq), homeRelay);
             return;
         }
 
-        // Verify chain hash (Section 4.2 — Layer 2)
-        String prevHash = chainHashes.getOrDefault(senderId,
+        // 6. Verify chain hash (Section 4.2 — Layer 2)
+        String prevHash = chainHashes.getOrDefault(senderAddr,
                 CryptoUtils.initChainHash(sharedSecret));
-        String expectedHash =
-                CryptoUtils.nextChainHash(prevHash, payload.body());
+        
+        // Note: nextChainHash uses the body from the decrypted payload
+        String expectedHash = CryptoUtils.nextChainHash(prevHash, payload.body());
 
         if (!expectedHash.equals(payload.chainHash())) {
-            // Chain violation — potential replay or tampering
+            // Chain violation — potential replay or tampering with the chain order
             send(new ClientAckMessage(env.envelopeId(), seq), homeRelay);
             return;
         }
 
-        // Accept message — update chain hash state
-        chainHashes.put(senderId, payload.chainHash());
-        receivedMessages.add(new ReceivedMessage(senderId, payload.body()));
+        // 7. Accept message — update state
+        chainHashes.put(senderAddr, payload.chainHash());
+        receivedMessages.add(new ReceivedMessage(senderAddr, payload.body()));
         mailboxCursor = Math.max(mailboxCursor, seq);
 
-        // Send CLIENT_ACK
+        // 8. Acknowledgments
         send(new ClientAckMessage(env.envelopeId(), seq), homeRelay);
-
-        // Send E2E ACK (Phase 5 step 1)
-        sendE2EAck(senderId, env.envelopeId(), sharedSecret);
+        sendE2EAck(senderAddr, env.envelopeId(), sharedSecret);
     }
 
     /** Send an E2E ACK as a new envelope through the relay mesh. */
-    private void sendE2EAck(Address recipientId, String originalEnvelopeId,
-                            String sharedSecret) {
+    private void sendE2EAck(Address recipientId, String originalEnvelopeId, String sharedSecret) {
+        // 1. Generate unique identifiers for this ACK envelope
+        String envelopeId = java.util.UUID.randomUUID().toString();
+        long timestamp = tsCounter++;
+        int ttl = Envelope.DEFAULT_TTL;
+        String myId = address().toString();
+        String peerId = recipientId.toString();
+
+        // 2. Build plaintext payload (Type is MSG_E2E_ACK, body is the original ID)
         PlaintextPayload ackPayload = new PlaintextPayload(
                 PlaintextPayload.MSG_E2E_ACK, "", originalEnvelopeId);
-        CryptoUtils.SealedData sealed =
-                CryptoUtils.seal(ackPayload.serialize(), sharedSecret);
+        String serializedPayload = ackPayload.serialize();
 
-        String envelopeId = address().toString() + "-ack-" + (nonceCounter++);
+        // 3. Construct AAD (Associated Data)
+        // Must match the format used in handleSendCommand and processIncomingEnvelope
+        String aadString = String.format("%d|%s|%s|%s|%d|%d", 
+                Envelope.VERSION, envelopeId, myId, peerId, timestamp, ttl);
+        byte[] aad = aadString.getBytes(StandardCharsets.UTF_8);
+
+        // 4. Seal with XChaCha20-Poly1305
+        CryptoUtils.SealedData sealed = 
+                CryptoUtils.seal(serializedPayload, sharedSecret, aad);
+
+        // 5. Construct the final Envelope
         Envelope ackEnvelope = new Envelope(
                 Envelope.VERSION,
                 envelopeId,
                 address(),
                 recipientId,
-                tsCounter++,
-                Envelope.DEFAULT_TTL,
-                "nonce-" + envelopeId,
+                timestamp,
+                ttl,
+                sealed.nonce(), // The 24-byte XChaCha nonce
                 sealed,
-                CryptoUtils.hmacSha256(sharedSecret, envelopeId));
+                CryptoUtils.hmacSha256(sharedSecret, envelopeId)
+        );
 
+        // 6. Submit to relay
         send(new SubmitMessage(ackEnvelope), homeRelay);
     }
 

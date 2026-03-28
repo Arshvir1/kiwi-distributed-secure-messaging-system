@@ -110,6 +110,8 @@ dependencies {
   graderImplementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.9.3'
   graderSources        'com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.9.3:sources'
 
+  // for XChaCha20-Poly1305 encryption
+  implementation 'org.bouncycastle:bcprov-jdk18on:1.77'
 }
 
 // Create reproducible jars

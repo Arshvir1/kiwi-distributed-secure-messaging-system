@@ -23,6 +23,7 @@ import dslabs.securemessaging.MessagingApplication.FetchOk;
 import dslabs.securemessaging.MessagingApplication.ReceivedMessage;
 import dslabs.securemessaging.MessagingApplication.Send;
 import dslabs.securemessaging.MessagingApplication.SendOk;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -366,16 +367,34 @@ public final class SecureMessagingTest extends BaseJUnitTest {
        11. Seal / Unseal (simulated authenticated encryption) — unit test
        ==================================================================== */
     @Test(timeout = 5_000)
-    @TestDescription("Sealed data round-trips with correct key; wrong key fails")
+    @TestDescription("XChaCha20-Poly1305 round-trips with correct key/AAD; fails on wrong key or tampered AAD")
     @TestPointValue(10)
     public void test11SealUnseal() {
-        String key = "shared-key-123";
-        CryptoUtils.SealedData sealed =
-                CryptoUtils.seal("secret message", key);
-        assertNotNull(sealed);
+        // Shared secret must be 32 bytes hex for our CryptoUtils.hexToBytes
+        String key = CryptoUtils.sha256("my-secret-password"); 
+        String message = "secret message";
+        byte[] aad = "v1|env-123|senderA|recipientB".getBytes(StandardCharsets.UTF_8);
 
-        assertEquals("secret message", CryptoUtils.unseal(sealed, key));
-        assertNull(CryptoUtils.unseal(sealed, "wrong-key"));
+        // 1. Successful round-trip
+        CryptoUtils.SealedData sealed = CryptoUtils.seal(message, key, aad);
+        assertNotNull(sealed);
+        assertEquals(message, CryptoUtils.unseal(sealed, key, aad));
+
+        // 2. Failure: Wrong Key
+        String wrongKey = CryptoUtils.sha256("wrong-password");
+        String wrongKeyResult = CryptoUtils.unseal(sealed, wrongKey, aad);
+        assertNull("Should fail with incorrect key", wrongKeyResult);
+
+        // 3. Failure: Tampered AAD (Metadata Integrity)
+        byte[] tamperedAad = "v1|env-123|senderA|HACKER_ID".getBytes(StandardCharsets.UTF_8);
+        String tamperedAadResult = CryptoUtils.unseal(sealed, key, tamperedAad);
+        assertNull("Should fail if associated data is tampered with", tamperedAadResult);
+        
+        // 4. Failure: Wrong Nonce (Simulated by creating a new sealed object with same data)
+        CryptoUtils.SealedData tamperedNonce = new CryptoUtils.SealedData(sealed.ciphertext(), 
+                CryptoUtils.bytesToHex(new byte[12])); // All zeros nonce
+        String tamperedNonceResult = CryptoUtils.unseal(tamperedNonce, key, aad);
+        assertNull("Should fail if nonce is modified", tamperedNonceResult);
     }
 
     /* ====================================================================

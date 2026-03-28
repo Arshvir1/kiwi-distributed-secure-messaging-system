@@ -116,6 +116,52 @@ not production scale). The BFS does not verify all invariants from the
 design doc; chain hash rejection and deduplication are verified by
 test08–test10 and test19 respectively.
 
+## Known Protocol Gaps (Deferred to Design Reflection)
+
+These are known divergences between the protocol specification and the
+current implementation. They are documented here rather than fixed because
+(a) fixing them risks destabilizing the test suite close to the deadline,
+and (b) they are good material for the design reflection.
+
+### RelayNAK Treated as Success
+
+`handleRelayNakMessage` in `MessagingClient` completes the Send command
+with `SendOk` regardless of the rejection reason. Invalid, expired, or
+rate-limited envelopes are indistinguishable from successful sends at the
+application layer. The protocol intends these to be observable errors.
+
+### Forward Epoch Validation Missing
+
+`handleForwardMessage` in `RelayNode` accepts and delivers any forwarded
+envelope without checking whether the epoch is stale or whether this relay
+is actually the current home relay. The protocol specifies that the relay
+should return `MAILBOX_NAK(EPOCH_STALE)` or `MAILBOX_NAK(NOT_HOME)` in
+these cases. Without this check, a stale directory cache can cause
+duplicate mailbox writes during home relay reassignment.
+
+### E2EAckTimer Not Scheduled
+
+The `E2EAckTimer` handler exists in `MessagingClient` but the timer is
+never scheduled in the send path. The design doc (Section 3.4) specifies
+a per-envelope 5-minute timeout after which the sender retransmits if no
+E2E ACK has been received. Currently the sender never retransmits based
+on E2E ACK timeout — it only retransmits on RELAY_ACK timeout.
+
+### Mailbox Reaper Deletes Delivered Entries, Not TTL-Expired Entries
+
+`onMailboxTTLReaperTimer` removes entries where `delivered == true` rather
+than entries where `now - receivedAt > envelope.ttl()`. The design doc
+(Section 9) specifies TTL-based expiry. The current behavior is closer to
+a delivered-entry cleanup than a true TTL reaper.
+
+### Retry Cap Tuned for Test Stability
+
+`MAX_RETRY_MILLIS` is set to 5s rather than the 30s specified in the
+design doc. Under 50% message loss in the DSLabs test harness, the 30s
+cap caused intermittent timeouts in test16. The 5s cap is a lab-specific
+tuning decision — production would use the full 30s cap with jitter and
+relay failover as specified.
+
 ## Known Limitations
 
 - Multi-device fan-out is not implemented (Section 10)

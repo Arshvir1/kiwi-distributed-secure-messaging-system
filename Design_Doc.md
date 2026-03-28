@@ -4,7 +4,7 @@
 
 > **Implementation note:** This document describes the target design.
 > For a discussion of where the implementation diverges and why, see
-> [DESIGN_NOTES.md](../DESIGN_NOTES.md).
+> [DESIGN_NOTES.md](./DESIGN_NOTES.md).
 
 Relay-Based Encrypted Routing with Delivery Guarantees, Replay Protection, and Partition Tolerance
 

@@ -167,10 +167,11 @@ public class MessagingClient extends Node implements Client {
                 && t.envelopeId().equals(pendingEnvelopeId)
                 && result == null && pendingEnvelope != null) {
             send(new SubmitMessage(pendingEnvelope), homeRelay);
-            int nextMs = Math.min(
-                    ClientSubmitRetryTimer.INITIAL_RETRY_MILLIS
-                            * (1 << t.retryCount()),
-                    ClientSubmitRetryTimer.MAX_RETRY_MILLIS);
+            int exp = Math.min(t.retryCount(), 20);
+            long computed =
+                (long) ClientSubmitRetryTimer.INITIAL_RETRY_MILLIS << exp;
+            int nextMs = (int) Math.min(
+                computed, ClientSubmitRetryTimer.MAX_RETRY_MILLIS);
             set(new ClientSubmitRetryTimer(
                     t.envelopeId(), t.retryCount() + 1), nextMs);
         }

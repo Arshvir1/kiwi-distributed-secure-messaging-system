@@ -58,8 +58,6 @@ The encryption primitives (ChaCha20, Poly1305, SHA-256) are real, functional imp
 
 ### What this means for the security claims:
 
-With the transition to **ChaCha20-Poly1305**, the security invariants move from "simulated" to "functional":
-
 * **Invariant 1 (Confidentiality):** Relay nodes and the Directory service have no access to message plaintext. Because we use a real AEAD cipher, even if a relay captures an envelope, the payload is cryptographically indistinguishable from random noise without the 256-bit shared secret derived from the user's private keys.
 * **Invariant 2 (Metadata Integrity):** The use of **Authenticated Data (AAD)** binds the envelope headers (Sender, Recipient, Timestamp) to the ciphertext. This prevents "Enveloping Attacks" where a malicious relay might attempt to swap a legitimate ciphertext into an envelope with a different Recipient ID or a future Timestamp.
 * **Invariant 3 (No Message Forgery):** Because the Poly1305 MAC is calculated using the shared secret, no third party (including the relay) can forge a message that a client will accept. `unseal()` will return `null` and the client will silently drop the forged message.

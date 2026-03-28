@@ -526,4 +526,133 @@ public final class SecureMessagingTest extends BaseJUnitTest {
         bfs(initSearchState);
         assertGoalFound();
     }
+
+    /* ====================================================================
+    19. Exactly-once delivery under retransmission (dedup integration)
+    ==================================================================== */
+    @Test(timeout = 10_000)
+    @TestDescription("Relay deduplicates retransmitted envelope — mailbox receives exactly once")
+    @TestPointValue(15)
+    public void test19DeduplicationExactlyOnce() {
+        // This verifies end-to-end dedup when the same envelope_id is
+        // submitted twice (simulating retransmission after a lost RELAY_ACK).
+        Map<Address, Address> assignments = defaultAssignments();
+        Address[] allRelays = {relay1Addr, relay2Addr};
+
+        List<dslabs.framework.testing.MessageEnvelope> relay1Sent =
+                new ArrayList<>();
+        List<dslabs.framework.testing.MessageEnvelope> relay2Sent =
+                new ArrayList<>();
+        List<dslabs.framework.testing.MessageEnvelope> directorySent =
+                new ArrayList<>();
+
+        RelayNode relay1 = new RelayNode(relay1Addr, directoryAddr, allRelays);
+        relay1.config(
+                me -> relay1Sent.add(new dslabs.framework.testing.MessageEnvelope(
+                        me.getLeft(), me.getMiddle(),
+                        dslabs.framework.testing.utils.Cloning.clone(me.getRight()))),
+                null,
+                te -> {},
+                e -> { throw new RuntimeException(e); },
+                false);
+        relay1.init();
+
+        RelayNode relay2 = new RelayNode(relay2Addr, directoryAddr, allRelays);
+        relay2.config(
+                me -> relay2Sent.add(new dslabs.framework.testing.MessageEnvelope(
+                        me.getLeft(), me.getMiddle(),
+                        dslabs.framework.testing.utils.Cloning.clone(me.getRight()))),
+                null,
+                te -> {},
+                e -> { throw new RuntimeException(e); },
+                false);
+        relay2.init();
+
+        DirectoryNode directory = new DirectoryNode(directoryAddr, assignments);
+        directory.config(
+                me -> directorySent.add(new dslabs.framework.testing.MessageEnvelope(
+                        me.getLeft(), me.getMiddle(),
+                        dslabs.framework.testing.utils.Cloning.clone(me.getRight()))),
+                null,
+                te -> {},
+                e -> { throw new RuntimeException(e); },
+                false);
+        directory.init();
+
+        String senderId = client(1).toString();
+        String receiverId = client(2).toString();
+        String secret = CryptoUtils.deriveSharedSecret(senderId, receiverId);
+        String chainHash = CryptoUtils.nextChainHash(
+                CryptoUtils.initChainHash(secret), "dedup-body");
+        PlaintextPayload payload = new PlaintextPayload(
+                PlaintextPayload.MSG_TEXT, chainHash, "dedup-body");
+        CryptoUtils.SealedData sealed =
+                CryptoUtils.seal(payload.serialize(), secret);
+
+        String envelopeId = "dedup-env-001";
+        Envelope envelope = new Envelope(
+                Envelope.VERSION, envelopeId,
+                client(1), client(2),
+                0L, Envelope.DEFAULT_TTL, "nonce-001",
+                sealed, CryptoUtils.hmacSha256(secret, envelopeId));
+        SubmitMessage submit = new SubmitMessage(envelope);
+
+        // First SUBMIT: relay1 ACKs, resolves directory, forwards to relay2,
+        // relay2 delivers to mailbox and ACKs relay1.
+        relay1.handleMessage(submit, client(1), relay1Addr);
+        for (dslabs.framework.testing.MessageEnvelope me :
+                new ArrayList<>(relay1Sent)) {
+            if (me.message() instanceof DirLookupRequest) {
+                directory.handleMessage(me.message(), relay1Addr, directoryAddr);
+            }
+        }
+        for (dslabs.framework.testing.MessageEnvelope me :
+                new ArrayList<>(directorySent)) {
+            if (me.message() instanceof DirLookupResponse) {
+                relay1.handleMessage(me.message(), directoryAddr, relay1Addr);
+            }
+        }
+        for (dslabs.framework.testing.MessageEnvelope me :
+                new ArrayList<>(relay1Sent)) {
+            if (me.message() instanceof ForwardMessage) {
+                relay2.handleMessage(me.message(), relay1Addr, relay2Addr);
+            }
+        }
+        for (dslabs.framework.testing.MessageEnvelope me :
+                new ArrayList<>(relay2Sent)) {
+            if (me.message() instanceof MailboxAckMessage) {
+                relay1.handleMessage(me.message(), relay2Addr, relay1Addr);
+            }
+        }
+
+        // Second SUBMIT with same envelope_id must be deduplicated by relay1.
+        relay1.handleMessage(submit, client(1), relay1Addr);
+
+        long ackCount = relay1Sent.stream()
+                .filter(me -> me.message() instanceof RelayAckMessage)
+                .filter(me -> ((RelayAckMessage) me.message())
+                        .envelopeId().equals(envelopeId))
+                .count();
+        assertEquals(
+                "relay should ACK both submissions idempotently", 2, ackCount);
+
+        // Fetch from the recipient's actual home relay (relay2).
+        relay2Sent.clear();
+        relay2.handleMessage(
+                new FetchMessage(client(2), 0), client(2), relay2Addr);
+
+        List<dslabs.framework.testing.MessageEnvelope> fetchResps =
+                relay2Sent.stream()
+                        .filter(me -> me.message() instanceof FetchResponseMessage)
+                        .collect(java.util.stream.Collectors.toList());
+        assertEquals(1, fetchResps.size());
+
+        FetchResponseMessage fetchResp =
+                (FetchResponseMessage) fetchResps.get(0).message();
+        assertEquals(
+                "mailbox must contain exactly one entry despite retransmission",
+                1, fetchResp.entries().size());
+        assertEquals(envelopeId,
+                fetchResp.entries().get(0).envelope().envelopeId());
+    }
 }

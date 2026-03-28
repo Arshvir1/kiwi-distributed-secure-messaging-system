@@ -18,7 +18,7 @@ git clone <repo-url> && cd kiwi
 # Build the project (uses the included Gradle wrapper)
 ./gradlew compileJava
 
-# Run the secure messaging tests (18 tests)
+# Run the secure messaging tests (19 tests)
 ./gradlew labTest
 
 # Run the framework self-tests
@@ -43,7 +43,7 @@ Message flow: Client A seals an envelope -> submits to Relay X -> Relay X looks 
 
 ## Features
 
-- **End-to-end encryption** using HMAC-SHA256 for integrity and simulated symmetric encryption (seal/unseal)
+- **End-to-end encryption** using ChaCha20-Poly1305 (Bouncy Castle) with AAD binding envelope headers to ciphertext
 - **Chain hashing** for message ordering verification per conversation
 - **Two-layer deduplication** with Bloom filter (probabilistic, fast) + bounded LRU set (exact)
 - **Store-and-forward relay mesh** with directory-based routing
@@ -53,7 +53,7 @@ Message flow: Client A seals an envelope -> submits to Relay X -> Relay X looks 
 
 ## Test Summary
 
-All 18 tests in `SecureMessagingTest` (run via `./gradlew labTest`):
+All 19 tests in `SecureMessagingTest` (run via `./gradlew labTest`):
 
 | Test | Description |
 |------|-------------|
@@ -75,6 +75,7 @@ All 18 tests in `SecureMessagingTest` (run via `./gradlew labTest`):
 | test16 | Five sequential sends succeed despite message drops |
 | test17 | BFS search verifies send correctness under all orderings |
 | test18 | BFS search verifies end-to-end delivery correctness |
+| test19 | Relay deduplicates retransmitted envelope — mailbox receives exactly once |
 
 ## File Summary
 
@@ -90,7 +91,7 @@ All 18 tests in `SecureMessagingTest` (run via `./gradlew labTest`):
 | `Timers.java` | Timer types for retries and periodic tasks: `ClientSubmitRetryTimer`, `FetchRetryTimer`, `SpoolDrainTimer`, `MailboxTTLReaperTimer`, `BloomRotationTimer`, etc. |
 | `Envelope.java` | Wire-format envelope that wraps every message transiting the relay mesh. Contains sender/recipient, sealed ciphertext, envelope ID, version, and TTL. |
 | `PlaintextPayload.java` | Plaintext structure inside the envelope's ciphertext field. Contains message type, chain hash, and body. Supports serialize/deserialize. |
-| `CryptoUtils.java` | Cryptographic utilities: SHA-256 hashing, HMAC-SHA256 chain hashing, shared secret derivation, and seal/unseal (simulated encryption with MAC integrity). |
+| `CryptoUtils.java` | Cryptographic utilities: SHA-256 hashing, HMAC-SHA256 chain hashing, shared secret derivation, and ChaCha20-Poly1305 authenticated encryption with AAD support. |
 | `BloomFilter.java` | Probabilistic set membership filter for fast envelope deduplication. Uses deterministic hash functions. |
 | `LRUSet.java` | Bounded least-recently-used set for exact deduplication. Evicts the oldest entry when capacity is exceeded. |
 | `MailboxEntry.java` | A single entry in a user's mailbox on their home relay. Tracks sequence number, envelope, receive time, and delivery status. |

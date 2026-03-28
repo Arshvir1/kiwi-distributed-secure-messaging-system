@@ -229,10 +229,9 @@ public class MessagingClient extends Node implements Client {
         String serializedPayload = payload.serialize();
 
         // 4. Construct AAD (Associated Data) for Poly1305
-        // Format: version | envelopeId | sender | recipient | timestamp | ttl
-        String aadString = String.format("%d|%s|%s|%s|%d|%d", 
-                Envelope.VERSION, envelopeId, myId, peerId, timestamp, ttl);
-        byte[] aad = aadString.getBytes(StandardCharsets.UTF_8);
+        byte[] aad = CryptoUtils.buildAAD(
+            Envelope.VERSION, envelopeId, myId, peerId, timestamp, ttl
+        );
 
         // 5. Seal with XChaCha20-Poly1305
         // The MAC now covers both the ciphertext AND the aadString
@@ -308,15 +307,14 @@ public class MessagingClient extends Node implements Client {
         String sharedSecret = CryptoUtils.deriveSharedSecret(myId, peerId);
 
         // 3. Reconstruct AAD (Associated Data) for Poly1305 verification
-        // CRITICAL: This must match the sender's format exactly.
-        String aadString = String.format("%d|%s|%s|%s|%d|%d", 
-                env.version(), 
-                env.envelopeId(), 
-                peerId,      // The sender of this env is the "sender" in the AAD
-                myId,        // The "recipient" in the AAD
-                env.timestamp(), 
-                env.ttl());
-        byte[] aad = aadString.getBytes(StandardCharsets.UTF_8);
+        byte[] aad = CryptoUtils.buildAAD(
+            env.version(), 
+            env.envelopeId(), 
+            peerId,      // The sender of this env is the "sender" in the AAD
+            myId,        // The "recipient" in the AAD
+            env.timestamp(), 
+            env.ttl()
+        );
 
         // 4. Unseal (XChaCha20 decryption + Poly1305 MAC verification)
         // This now passes the AAD to ensure integrity of the envelope metadata
@@ -376,10 +374,9 @@ public class MessagingClient extends Node implements Client {
         String serializedPayload = ackPayload.serialize();
 
         // 3. Construct AAD (Associated Data)
-        // Must match the format used in handleSendCommand and processIncomingEnvelope
-        String aadString = String.format("%d|%s|%s|%s|%d|%d", 
-                Envelope.VERSION, envelopeId, myId, peerId, timestamp, ttl);
-        byte[] aad = aadString.getBytes(StandardCharsets.UTF_8);
+        byte[] aad = CryptoUtils.buildAAD(
+            Envelope.VERSION, envelopeId, myId, peerId, timestamp, ttl
+        );
 
         // 4. Seal with XChaCha20-Poly1305
         CryptoUtils.SealedData sealed = 

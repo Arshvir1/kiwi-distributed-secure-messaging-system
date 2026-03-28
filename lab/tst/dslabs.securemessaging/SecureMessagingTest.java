@@ -373,7 +373,7 @@ public final class SecureMessagingTest extends BaseJUnitTest {
         // Shared secret must be 32 bytes hex for our CryptoUtils.hexToBytes
         String key = CryptoUtils.sha256("my-secret-password"); 
         String message = "secret message";
-        byte[] aad = "v1|env-123|senderA|recipientB".getBytes(StandardCharsets.UTF_8);
+        byte[] aad = CryptoUtils.buildAAD(1, "env-123", "senderA", "recipientB", 1614556800L, 60);
 
         // 1. Successful round-trip
         CryptoUtils.SealedData sealed = CryptoUtils.seal(message, key, aad);
@@ -605,14 +605,16 @@ public final class SecureMessagingTest extends BaseJUnitTest {
                 CryptoUtils.initChainHash(secret), "dedup-body");
         PlaintextPayload payload = new PlaintextPayload(
                 PlaintextPayload.MSG_TEXT, chainHash, "dedup-body");
-        CryptoUtils.SealedData sealed =
-                CryptoUtils.seal(payload.serialize(), secret);
 
         String envelopeId = "dedup-env-001";
+        byte[] aad = CryptoUtils.buildAAD(Envelope.VERSION, envelopeId, senderId, receiverId, 0L, Envelope.DEFAULT_TTL);
+        CryptoUtils.SealedData sealed =
+                CryptoUtils.seal(payload.serialize(), secret, aad);
+
         Envelope envelope = new Envelope(
                 Envelope.VERSION, envelopeId,
                 client(1), client(2),
-                0L, Envelope.DEFAULT_TTL, "nonce-001",
+                0L, Envelope.DEFAULT_TTL, sealed.nonce(),
                 sealed, CryptoUtils.hmacSha256(secret, envelopeId));
         SubmitMessage submit = new SubmitMessage(envelope);
 

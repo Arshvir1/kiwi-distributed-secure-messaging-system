@@ -72,6 +72,22 @@ public final class CryptoUtils {
     }
 
     /**
+     * Constructs the Associated Authenticated Data (AAD) byte array for an envelope.
+     * This binds the envelope metadata to the ciphertext to prevent tampering.
+     * Follows the format specified in the design doc
+     */
+    public static byte[] buildAAD(int version, String envelopeId, String senderId, 
+                                String recipientId, long timestamp, int ttl) {
+        String aadString = String.format("%d|%s|%s|%s|%d|%d", 
+                version, envelopeId, senderId, recipientId, timestamp, ttl);
+        return aadString.getBytes(StandardCharsets.UTF_8);
+    }
+
+    public static SealedData seal(String plaintext, String keyHex) {
+        return CryptoUtils.seal(plaintext, keyHex, null);
+    }
+
+    /**
      * Authenticated Encryption using XChaCha20-Poly1305.
      * @param plaintext The message to encrypt
      * @param keyString A hex or raw string key (will be hashed to 256-bit)

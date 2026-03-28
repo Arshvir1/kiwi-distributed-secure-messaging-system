@@ -11,7 +11,7 @@ import lombok.Data;
 @Data
 final class ClientSubmitRetryTimer implements Timer {
     static final int INITIAL_RETRY_MILLIS = 500;
-    static final int MAX_RETRY_MILLIS = 30000;
+    static final int MAX_RETRY_MILLIS = 5000;
     private final String envelopeId;
     private final int retryCount;
 }

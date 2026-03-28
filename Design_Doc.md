@@ -60,11 +60,11 @@ Every message transiting the relay mesh is wrapped in an Envelope. Relays route 
 | recipient_id | bytes    | 32 B     | SHA-256 hash of recipient’s Ed25519 public key.                         |
 | timestamp    | uint64   | 8 B      | Sender’s wall-clock ms since epoch. Informational only.                 |
 | ttl          | uint32   | 4 B      | Seconds until expiry. Default 2,592,000 (30 days).                      |
-| nonce        | bytes    | 24 B     | XChaCha20-Poly1305 nonce. Never reused with the same key.               |
+| nonce        | bytes    | 12 B     | ChaCha20-Poly1305 nonce. Never reused with the same key.               |
 | ciphertext   | bytes    | variable | Encrypted payload (see 2.2). Max 256 KiB.                               |
 | mac          | bytes    | 16 B     | Poly1305 authentication tag over all preceding fields.                  |
 
-Total header overhead: 133 bytes. Maximum wire size: 133 + 262,144 = 262,277 bytes.
+Total header overhead: 121 bytes. Maximum wire size: 121 + 262,144 = 262,265 bytes.
 
 ### 2.2 Plaintext Payload (Inside ciphertext)
 
@@ -166,7 +166,7 @@ The following sequence traces a single message from sender to recipient. Each st
 
 2.  Client computes chain_hash = HMAC-SHA256(prev_chain_hash || plaintext_body) and constructs the Plaintext Payload.
 
-3.  Client encrypts the payload using XChaCha20-Poly1305 with the shared session key and nonce. The MAC covers (version || envelope_id || sender_id || recipient_id || timestamp || ttl || nonce || ciphertext).
+3.  Client encrypts the payload using ChaCha20Poly1305 with the shared session key and nonce. The MAC covers (version || envelope_id || sender_id || recipient_id || timestamp || ttl || nonce || ciphertext).
 
 4.  Client sends SUBMIT to its connected relay. Adds (envelope_id, envelope, retry_count=0, next_retry_at=now+500ms) to pending_sends.
 
@@ -330,7 +330,7 @@ The following invariants hold regardless of message loss, reordering, partition,
 
 **Invariant 1: No Plaintext Exposure**
 
-Relay nodes never hold key material. Envelopes are encrypted with XChaCha20-Poly1305 on the client before submission. A compromised relay yields ciphertext and metadata (sender_id, recipient_id, timestamps, sizes) but never plaintext. Breaking this invariant requires either compromising the client’s key or breaking the cipher.
+Relay nodes never hold key material. Envelopes are encrypted with ChaCha20Poly1305 on the client before submission. A compromised relay yields ciphertext and metadata (sender_id, recipient_id, timestamps, sizes) but never plaintext. Breaking this invariant requires either compromising the client’s key or breaking the cipher.
 
 **Invariant 2: No Undetected Replay**
 

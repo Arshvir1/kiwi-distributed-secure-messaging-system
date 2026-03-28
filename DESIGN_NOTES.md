@@ -32,7 +32,12 @@ are needed for conversation integrity.
 
 ## Implementation Simplifications
 
-### Encryption is Simulated
+### Encryption: From Simulated to Real
+
+> **Note:** The original implementation simulated encryption by storing
+> plaintext with an HMAC-SHA256 MAC. This was later replaced with real
+> ChaCha20-Poly1305 authenticated encryption. The section below documents
+> the current implementation.
 
 ### Encryption Implementation
 

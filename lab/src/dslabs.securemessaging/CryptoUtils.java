@@ -19,6 +19,11 @@ import org.bouncycastle.crypto.params.ParametersWithIV;
  * Uses real SHA-256 and HMAC-SHA256 from the JDK.
  * Encryption is simulated (seal/unseal) since the relay mesh operates
  * in-process for dslabs testing — the MAC provides integrity verification.
+ *
+ * Updated: encryption now uses real ChaCha20-Poly1305 (Bouncy Castle)
+ * for authenticated encryption with AAD binding envelope headers to the
+ * ciphertext. The simulated encryption note above is no longer accurate —
+ * see DESIGN_NOTES.md for the full explanation.
  */
 public final class CryptoUtils {
     private static final SecureRandom RANDOM = new SecureRandom();

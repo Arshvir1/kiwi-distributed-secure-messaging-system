@@ -118,6 +118,10 @@ public final class CryptoUtils {
         }
     }
 
+    public static String unseal(SealedData sealedData, String keyHex) {
+        return CryptoUtils.unseal(sealedData, keyHex, null);
+    } 
+
     /**
      * Decrypts and verifies integrity. Returns null if MAC/Tag is invalid.
      */
